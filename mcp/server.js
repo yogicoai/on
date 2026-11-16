@@ -195,7 +195,8 @@ function build(who) {
   server.registerTool('cafe24_traffic', {
     title: '자사몰 트래픽·유입 상세 — 광고소스/검색어/도메인·행동퍼널·페이지뷰 [Cafe24 통계]',
     description: 'mode 선택: inflow=광고소스별 주문·매출·가입+유입 검색어+도메인(Cafe24 광고→주문 귀속) / behavior=페이지별 뷰 TOP·상품 조회→담기→구매 퍼널·시간대별 구매·순방문자 / pageview=특정 URL 일별 뷰 추이(url 필수, "N월 프로모션"·전체URL 지원). ' +
-      '"어떤 광고·검색어로 주문", "조회는 많은데 안 담기는 상품", "몇 시에 많이 사", "7월 프로모션 페이지 뷰" 질문에 사용.',
+      '"어떤 광고·검색어로 주문", "조회는 많은데 안 담기는 상품", "장바구니에 많이 담긴 상품 순위", "몇 시에 많이 사", "7월 프로모션 페이지 뷰" 질문에 사용. ' +
+      'behavior 의 장바구니순위 = 기간 동안 장바구니에 담긴 수 TOP 20(조회수·담기율·구매 포함).',
     inputSchema: {
       mode: z.enum(['inflow', 'behavior', 'pageview']).describe('inflow|behavior|pageview'),
       start: z.string().optional().describe('YYYY-MM-DD'), end: z.string().optional().describe('YYYY-MM-DD'),

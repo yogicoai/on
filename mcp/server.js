@@ -194,19 +194,22 @@ function build(who) {
   // ── 통합: 자사몰 트래픽·유입 상세 (유입소스 / 행동통계 / 페이지뷰) ──
   server.registerTool('cafe24_traffic', {
     title: '자사몰 트래픽·유입 상세 — 광고소스/검색어/도메인·행동퍼널·페이지뷰 [Cafe24 통계]',
-    description: 'mode 선택: inflow=광고소스별 주문·매출·가입+유입 검색어+도메인(Cafe24 광고→주문 귀속) / behavior=페이지별 뷰 TOP·상품 조회→담기→구매 퍼널·시간대별 구매·순방문자 / pageview=특정 URL 일별 뷰 추이(url 필수, "N월 프로모션"·전체URL 지원). ' +
-      '"어떤 광고·검색어로 주문", "조회는 많은데 안 담기는 상품", "장바구니에 많이 담긴 상품 순위", "몇 시에 많이 사", "7월 프로모션 페이지 뷰" 질문에 사용. ' +
-      'behavior 의 장바구니순위 = 기간 동안 장바구니에 담긴 수 TOP 20(조회수·담기율·구매 포함).',
+    description: 'mode 선택: inflow=광고소스별 주문·매출·가입+유입 검색어+도메인(Cafe24 광고→주문 귀속) / behavior=페이지별 뷰 TOP·상품 조회→담기→구매 퍼널·장바구니 순위·시간대별 구매·순방문자 / ' +
+      'cart=일별 장바구니 담긴 수(날짜별 건수·담기율·그날 많이 담긴 상품 + 기간 상위 10개 상품의 일별 건수, product 로 상품 지정 가능, 최대 62일) / pageview=특정 URL 일별 뷰 추이(url 필수, "N월 프로모션"·전체URL 지원). ' +
+      '"어떤 광고·검색어로 주문", "조회는 많은데 안 담기는 상품", "장바구니에 많이 담긴 상품 순위", "프로모션 전후 일별 장바구니 담긴 수", "11월 서포트 일별 장바구니", "몇 시에 많이 사", "7월 프로모션 페이지 뷰" 질문에 사용. ' +
+      'behavior 의 장바구니순위 = 기간 동안 장바구니에 담긴 수 TOP 20(조회수·담기율·구매 포함). 담긴 수는 담긴 횟수(회원·비회원 포함)이고 지금 장바구니에 남아 있는 수가 아니다.',
     inputSchema: {
-      mode: z.enum(['inflow', 'behavior', 'pageview']).describe('inflow|behavior|pageview'),
+      mode: z.enum(['inflow', 'behavior', 'cart', 'pageview']).describe('inflow|behavior|cart|pageview'),
       start: z.string().optional().describe('YYYY-MM-DD'), end: z.string().optional().describe('YYYY-MM-DD'),
       period: PERIOD_FIELD,
       url: z.string().optional().describe('pageview 모드 필수: URL 조각·전체URL·"N월 프로모션"'),
+      product: z.string().optional().describe('cart 모드: 상품번호(쉼표로 여러 개) 또는 상품명 일부(예: "서포트", "맥스") — 생략하면 전체'),
     },
   }, wrap((a) => {
-    const { mode, start, end, url } = withPeriod(a);
+    const { mode, start, end, url, product } = withPeriod(a);
     if (mode === 'pageview') return analytics.pageViewsByUrl(url, start, end);
     if (mode === 'behavior') return analytics.behaviorStats(start, end);
+    if (mode === 'cart') return analytics.cartDaily(start, end, { product });
     return analytics.inflowPaths(start, end);
   }));
 

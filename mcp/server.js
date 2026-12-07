@@ -56,6 +56,7 @@ const productCatalog = require('../lib/productCatalog'); // 제품/색상 카탈
 const imageAssets = require('../lib/imageAssets');       // 이미지 자료 — imgCreate DB 읽기 전용("이미지" 키워드 전용, 정보·링크만)
 const yoyAnalysis = require('../lib/yoyAnalysis'); // 전사 기간 대 기간 비교(연월 원샷)
 const skuSales = require('../lib/skuSales');       // 품번(품목코드)별 판매 — 온+오프 전 채널, 커버 소진 환산
+const winterEvent = require('../lib/winterEvent'); // 윈터페스타 2026 쇼핑지원금 뽑기 현황 — adminChat 관리 화면 API 읽기(WINTER_DRAW_ADMIN_KEY)
 
 const ok = (obj) => ({ content: [{ type: 'text', text: JSON.stringify(obj) }] });
 const fail = (e) => ({ content: [{ type: 'text', text: 'ERROR: ' + ((e && e.message) || String(e)) }], isError: true });
@@ -121,7 +122,8 @@ function build(who) {
       '이미지 자료 라우팅: 요청이 "이미지"로 시작하면("이미지: W_B 모델 자료", "이미지 맥스 색상" 등) image_reference 를 쓴다 — 이미지 생성이 아니라 등록된 전속 모델·제품 색상·실촬영 이미지의 정보와 링크 조회다. ' +
       '"이미지" 키워드가 없는 질문에는 image_reference 를 쓰지 않는다. ' +
       '리뷰 라우팅: 리뷰 분석·리뷰 기반 개선안(상세페이지·CRM·광고 카피·리뷰 이벤트·매장 문구)·고객 표현 질문은 review_knowledge(먼저 P-9 절차·K-1 규칙)·reviews(리뷰 원문 찾기·집계)·review_copy_bank(광고용 고객 문장)를 쓴다. ' +
-      '최근 2주 자사몰 게시판 새 글만 볼 때는 cafe24_voc.',
+      '최근 2주 자사몰 게시판 새 글만 볼 때는 cafe24_voc. ' +
+      '이벤트 라우팅: 윈터페스타·쇼핑지원금 뽑기 이벤트(뽑기 참여·이벤트 쿠폰 다운로드/발급 수·무료배송 쿠폰 발급·2회차 적립금 지급)는 winter_event 를 쓴다 — cafe24_coupons 가 아니다.',
   });
   // 순수 날짜 도구 스키마 — period(자연어) 우선, 없으면 start/end. 핸들러는 wrapR로 감쌀 것.
   const D = RANGE_SCHEMA;
@@ -180,6 +182,29 @@ function build(who) {
     // performance — 프로모션 ↔ 쿠폰 연결은 옛 몰별 프로모션 설정(mall_promotions)에만 있었고 2026-10-15 정리했다.
     //   자사몰은 2026-07부터 즉시할인이라 연결 쿠폰 기준 성과가 없다. 실사용 쿠폰은 usage 모드, 프로모션 성과는 promotion_performance 도구.
     return { start, end, byCoupon: [], note: '프로모션 연결 쿠폰 정보가 없습니다(2026-10-15 옛 몰별 프로모션 설정 정리). 기간에 실제 쓰인 쿠폰은 mode=usage, 프로모션 성과는 promotion_performance 도구(MD 등록 정의 · 대상상품 기준)로 조회하세요.' };
+  }));
+
+  // ── 이벤트: 윈터페스타 2026 쇼핑지원금 뽑기 (12-04~12-27) — adminChat 관리 화면 API 를 읽는다 ──
+  server.registerTool('winter_event', {
+    title: '윈터페스타 쇼핑지원금 뽑기 현황 — 쿠폰 다운로드·적립금 [이벤트 실시간]',
+    description: '2026-12-04~12-27 윈터페스타 「쇼핑지원금 뽑기」 이벤트 현황(실시간). ' +
+      '뽑기 참여 인원, 쿠폰 종류별(커버/리필 비즈 30%·2천~2만5천원·중립 3천원) 뽑힌·받은 인원, 카페24 실제 발급·사용 장 수(무료배송 쿠폰 포함), ' +
+      '카카오톡 공유, 2회차 적립금 지급 인원·총액, 날짜별 추이. ' +
+      '"윈터 이벤트 쿠폰 몇 장 나갔어", "뽑기 쿠폰 다운로드 수", "쇼핑지원금 적립금 얼마나 나갔어", "어제 뽑기 몇 명", "무료배송 쿠폰 발급 수" 질문에 사용. ' +
+      'period 를 주면 날짜별 표를 그 기간으로 자르고 기간 합계를 붙인다(쿠폰 종류별·카페24 숫자는 이벤트 전체 누적). ' +
+      '카페24 숫자는 5분마다 새로 불러오며 처음엔 최대 25초 걸린다. 집계만 — 회원 아이디는 없다. ' +
+      '응답의 읽는_법·안내·기간_주의를 답변에 반영할 것.',
+    inputSchema: {
+      ...RANGE_SCHEMA,
+      cafe24: z.boolean().optional().describe('카페24 실제 발급·사용 수까지 볼지 (기본 true). 뽑기 숫자만 빨리 볼 때 false'),
+    },
+  }, wrap(async (a) => {
+    const out = await winterEvent.summary({ cafe24: a.cafe24 !== false });
+    if (hasPeriod(a) || (a.start && a.end)) {
+      const r = RANGE(a);
+      return winterEvent.clip(out, r.start, r.end, r.label);
+    }
+    return out;
   }));
 
   // ── 통합: 자사몰 고객/혜택군 분석 (회원vs비회원 / 상품태그 / 적립금·쿠폰 사용) ──
@@ -462,6 +487,7 @@ function build(who) {
     '📦 재고·물류': ['맥스 커버 재고 얼마나 남았어?', '이 품목 재고 소진 속도는?', '발주 필요한 품목 알려줘', '○○매장 어제 택배 발송 현황'],
     '🔢 품번(SKU)별 판매': ['품번 200326 최근 3개월 월평균 판매량(온·오프 합산)', '서포트 커버 아보카도 그린 채널별 판매 비중', '맥스 커버 올리브 그린 커버 소진량(본품 포함) 월별로', '8월 판매수량 TOP 품번 20개'],
     '📈 비교·추이': ['전년/전월/전주 대비 채널 비교', '월별 매출 추이', '제품별 판매 예측'],
+    '🎄 윈터페스타 이벤트 (12/4~12/27)': ['윈터 뽑기 쿠폰 다운로드 수 알려줘', '쇼핑지원금 적립금 몇 명한테 얼마 나갔어?', '어제 뽑기 참여 몇 명이야?', '무료배송 쿠폰 발급·사용 수는?'],
     '🖼 이미지 자료 ("이미지"로 시작)': ['이미지: 여성 모델 목록', '이미지: W_B 대표컷·표정·얼굴 각도', '이미지: 맥스 아쿠아블루 각도별 이미지', '이미지: 라운저 실촬영 10장'],
     팁: '특정 도구를 콕 집을 필요 없이 평소 말로 질문하세요. 기간은 "지난달"·"최근 7일" 같은 자연어로 말하면 시스템이 KST 기준으로 정확히 잡습니다(날짜 계산 불필요). 데이터는 매일 오전 9시(매출)·9시반(광고) 자동 갱신됩니다. 모든 금액은 원(KRW)입니다.',
   })));

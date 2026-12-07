@@ -57,6 +57,7 @@ const imageAssets = require('../lib/imageAssets');       // 이미지 자료 —
 const yoyAnalysis = require('../lib/yoyAnalysis'); // 전사 기간 대 기간 비교(연월 원샷)
 const skuSales = require('../lib/skuSales');       // 품번(품목코드)별 판매 — 온+오프 전 채널, 커버 소진 환산
 const winterEvent = require('../lib/winterEvent'); // 윈터페스타 2026 쇼핑지원금 뽑기 현황 — adminChat 관리 화면 API 읽기(WINTER_DRAW_ADMIN_KEY)
+const couponIssued = require('../lib/couponIssued'); // 자사몰 쿠폰 받은(다운로드·발급) 장 수 — 카페24 발급 내역 일별 저장(cafe24_coupon_issued_daily)
 
 const ok = (obj) => ({ content: [{ type: 'text', text: JSON.stringify(obj) }] });
 const fail = (e) => ({ content: [{ type: 'text', text: 'ERROR: ' + ((e && e.message) || String(e)) }], isError: true });
@@ -123,7 +124,9 @@ function build(who) {
       '"이미지" 키워드가 없는 질문에는 image_reference 를 쓰지 않는다. ' +
       '리뷰 라우팅: 리뷰 분석·리뷰 기반 개선안(상세페이지·CRM·광고 카피·리뷰 이벤트·매장 문구)·고객 표현 질문은 review_knowledge(먼저 P-9 절차·K-1 규칙)·reviews(리뷰 원문 찾기·집계)·review_copy_bank(광고용 고객 문장)를 쓴다. ' +
       '최근 2주 자사몰 게시판 새 글만 볼 때는 cafe24_voc. ' +
-      '이벤트 라우팅: 윈터페스타·쇼핑지원금 뽑기 이벤트(뽑기 참여·이벤트 쿠폰 다운로드/발급 수·무료배송 쿠폰 발급·2회차 적립금 지급)는 winter_event 를 쓴다 — cafe24_coupons 가 아니다.',
+      '쿠폰 발급 라우팅: 쿠폰 다운로드·발급·받은 장 수("쿠폰 몇 장 나갔어", "12월 프로모션 동안 다운받은 쿠폰", "윈터 뽑기 쿠폰 다운로드 수", "무료배송 쿠폰 발급 수")는 ' +
+      'cafe24_coupons mode=issued 를 쓴다 — 프로모션·이벤트 이름이나 "○월 프로모션"은 promotion 에 그대로 넘긴다(카페24 실제 발급 기준, 쿠폰별). ' +
+      '윈터페스타 쇼핑지원금 뽑기의 참여 인원·뽑힌 인원·카톡 공유·2회차 적립금 지급은 winter_event.',
   });
   // 순수 날짜 도구 스키마 — period(자연어) 우선, 없으면 start/end. 핸들러는 wrapR로 감쌀 것.
   const D = RANGE_SCHEMA;
@@ -156,17 +159,22 @@ function build(who) {
 
   // ── 통합: 자사몰 쿠폰·혜택 (성과/사용현황/진행중 할인) ──
   server.registerTool('cafe24_coupons', {
-    title: '자사몰 쿠폰·혜택 — 성과/사용현황/진행중 할인 [확정집계]',
-    description: 'mode 선택: performance=(폐지 — 프로모션 성과는 promotion_performance 도구) / usage=기간 실사용 쿠폰별 집계(+coupon 지정 시 그 쿠폰 구매 주문 리스트) / benefits=현재 진행중 혜택·할인 설정 목록. ' +
-      '"쿠폰 성과", "어떤 쿠폰 얼마나 쓰였어", "○○쿠폰으로 산 주문", "지금 무슨 할인 걸려있어" 질문에 사용.',
+    title: '자사몰 쿠폰 — 받은(다운로드·발급) 장 수 / 사용현황 / 진행중 할인 [확정집계]',
+    description: 'mode 선택: issued=기간·프로모션 동안 고객이 받은(다운로드·발급) 쿠폰 장 수 — 쿠폰별·받는 방식별·날짜별 + 그중 쓴 장 수 / ' +
+      'usage=기간 실사용 쿠폰별 집계(+coupon 지정 시 그 쿠폰 구매 주문 리스트) / benefits=현재 진행중 혜택·할인 설정 목록 / performance=(폐지 — promotion_performance 도구). ' +
+      'issued 는 "쿠폰 다운로드 수", "쿠폰 몇 장 나갔어", "12월 프로모션 동안 받은 쿠폰", "윈터 뽑기 쿠폰 다운로드 수", "무료배송 쿠폰 발급 수", "생일 쿠폰 몇 장" 질문에 쓴다 — ' +
+      '프로모션·이벤트 이름이나 "12월 프로모션"을 말하면 promotion 에 그대로 넘겨라(MD 등록 프로모션 기간으로 잡는다). 기간만 말하면 period. ' +
+      'usage 는 "어떤 쿠폰 얼마나 쓰였어", "○○쿠폰으로 산 주문", benefits 는 "지금 무슨 할인 걸려있어".',
     inputSchema: {
-      mode: z.enum(['performance', 'usage', 'benefits']).describe('performance=연결쿠폰 성과 / usage=실사용 집계 / benefits=진행중 혜택'),
-      start: z.string().optional().describe('YYYY-MM-DD (performance·usage 필수)'), end: z.string().optional().describe('YYYY-MM-DD'),
+      mode: z.enum(['issued', 'usage', 'benefits', 'performance']).describe('issued=받은(다운로드·발급) 장 수 / usage=실사용 집계 / benefits=진행중 혜택 / performance=폐지'),
+      start: z.string().optional().describe('YYYY-MM-DD (usage 필수 · issued 는 period·promotion 으로 대신 가능)'), end: z.string().optional().describe('YYYY-MM-DD'),
       period: PERIOD_FIELD,
-      coupon: z.string().optional().describe('usage 모드: 쿠폰명 부분일치 → 그 쿠폰 구매 주문 리스트'),
+      promotion: z.string().optional().describe('issued 모드: 프로모션·이벤트 이름 또는 "12월 프로모션" — 그 프로모션 등록 기간으로 조회(예: "윈터 페스타", "블랙프라이데이"). 기간도 주면 겹치는 구간만'),
+      coupon: z.string().optional().describe('usage: 쿠폰명 부분일치 → 그 쿠폰 구매 주문 리스트 / issued: 쿠폰명 일부나 쿠폰번호 끝자리로 좁히기(예: "배송비", "1381")'),
     },
   }, wrap(async (a) => {
-    const { mode, start, end, coupon } = withPeriod(a);
+    const { mode, start, end, coupon, _periodLabel } = withPeriod(a);
+    if (mode === 'issued') return couponIssued.issued({ start, end, label: _periodLabel, promotion: a.promotion, coupon });
     if (mode === 'benefits') {
       const j = await cafe24api.adminGet('/benefits', { shop_no: 1, limit: 100 });
       const today = new Date().toISOString().slice(0, 10);
@@ -190,7 +198,8 @@ function build(who) {
     description: '2026-12-04~12-27 윈터페스타 「쇼핑지원금 뽑기」 이벤트 현황(실시간). ' +
       '뽑기 참여 인원, 쿠폰 종류별(커버/리필 비즈 30%·2천~2만5천원·중립 3천원) 뽑힌·받은 인원, 카페24 실제 발급·사용 장 수(무료배송 쿠폰 포함), ' +
       '카카오톡 공유, 2회차 적립금 지급 인원·총액, 날짜별 추이. ' +
-      '"윈터 이벤트 쿠폰 몇 장 나갔어", "뽑기 쿠폰 다운로드 수", "쇼핑지원금 적립금 얼마나 나갔어", "어제 뽑기 몇 명", "무료배송 쿠폰 발급 수" 질문에 사용. ' +
+      '"뽑기 몇 명 참여했어", "쿠폰별로 몇 명 뽑혔어", "쇼핑지원금 적립금 얼마나 나갔어", "어제 뽑기 몇 명", "카톡 공유 몇 번" 질문에 사용. ' +
+      '쿠폰 다운로드·발급 장 수만 물으면 cafe24_coupons mode=issued(promotion="윈터")가 먼저다 — 이 도구가 키 오류를 내도 그쪽으로 답할 수 있다. ' +
       'period 를 주면 날짜별 표를 그 기간으로 자르고 기간 합계를 붙인다(쿠폰 종류별·카페24 숫자는 이벤트 전체 누적). ' +
       '카페24 숫자는 5분마다 새로 불러오며 처음엔 최대 25초 걸린다. 집계만 — 회원 아이디는 없다. ' +
       '응답의 읽는_법·안내·기간_주의를 답변에 반영할 것.',

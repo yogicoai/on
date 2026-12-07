@@ -25,7 +25,9 @@ Claude(Desktop/웹)가 **MongoDB의 판매 데이터를 직접 조회·분석**�
 
 - adminChat 관리 화면(`/winter-admin.html`)이 쓰는 API를 그대로 읽는다: 뽑기 참여, 쿠폰 종류별 뽑힌/받은 인원,
   카페24 실제 발급·사용 장 수(무료배송 쿠폰 포함), 카톡 공유, 2회차 적립금 인원·총액, 날짜별 추이. 집계만(회원 아이디 없음).
-- 환경변수 **`WINTER_DRAW_ADMIN_KEY`** = 관리 화면에 넣는 키(필수, 없으면 도구가 그렇게 안내한다).
+- 환경변수 = adminchat 의 관리 키와 **같은 값**(필수, 없으면 도구가 그렇게 안내한다). adminchat 과 같은 순서로
+  `WINTER_DRAW_ADMIN_KEY` → `CHUSEOK_ADMIN_KEY` → `REST_MOMENT_ADMIN_KEY` 중 먼저 있는 것을 쓴다.
+  adminchat 에는 `WINTER_DRAW_ADMIN_KEY` 가 없고 추석 관리 키(`CHUSEOK_ADMIN_KEY`)를 같이 쓰므로, 그 줄을 이름·값 그대로 MCP 서비스(yogibo-onmcp)에 복사하면 된다.
   `WINTER_DRAW_API` = 이벤트 서버 주소(기본: 운영 adminchat).
 - 카페24 숫자는 5분보다 오래됐을 때만 adminChat에 다시 불러오기를 부탁하고 최대 25초 기다린다(카페24 조회만, 바꾸는 것 없음).
 - 이벤트가 끝나면 도구 등록 부분(`mcp/server.js`의 `winter_event`)을 주석 처리한다.

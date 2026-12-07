@@ -164,6 +164,8 @@ function build(who) {
       'usage=기간 실사용 쿠폰별 집계(+coupon 지정 시 그 쿠폰 구매 주문 리스트) / benefits=현재 진행중 혜택·할인 설정 목록 / performance=(폐지 — promotion_performance 도구). ' +
       'issued 는 "쿠폰 다운로드 수", "쿠폰 몇 장 나갔어", "12월 프로모션 동안 받은 쿠폰", "윈터 뽑기 쿠폰 다운로드 수", "무료배송 쿠폰 발급 수", "생일 쿠폰 몇 장" 질문에 쓴다 — ' +
       '프로모션·이벤트 이름이나 "12월 프로모션"을 말하면 promotion 에 그대로 넘겨라(MD 등록 프로모션 기간으로 잡는다). 기간만 말하면 period. ' +
+      '특정 쿠폰을 물으면 coupon 에 쿠폰 이름 일부("배송비 전액 할인", "3,000원", "무료배송")나 번호 끝자리를 넣는다. ' +
+      'issued 응답에는 쿠폰별 실제 결제(결제 완료 주문 수·결제 금액·취소·입금 전)가 이미 들어 있다 — "다운로드 몇 장, 실제 결제 몇 번" 질문에 usage 를 따로 부르지 말 것. ' +
       'usage 는 "어떤 쿠폰 얼마나 쓰였어", "○○쿠폰으로 산 주문", benefits 는 "지금 무슨 할인 걸려있어".',
     inputSchema: {
       mode: z.enum(['issued', 'usage', 'benefits', 'performance']).describe('issued=받은(다운로드·발급) 장 수 / usage=실사용 집계 / benefits=진행중 혜택 / performance=폐지'),

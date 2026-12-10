@@ -661,6 +661,14 @@ async function handle(req, res) {
       return sendJson(res, 200, { ok: true, ...(await dailyMail.tiles(s, e)) });
     } catch (err) { return sendJson(res, 400, { ok: false, error: String(err.message) }); }
   }
+  // 좌수 표도 기간으로 — 화면의 "기간 보기"를 누르면 좌수 카드를 이 값으로 바꿔 그린다(메일 캡처는 기준일 하루 그대로)
+  if (u.pathname === '/api/daily-mail/jwasu') {
+    try {
+      const s = u.searchParams.get('start') || '', e = u.searchParams.get('end') || s;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e)) return sendJson(res, 400, { ok: false, error: 'start·end 는 YYYY-MM-DD' });
+      return sendJson(res, 200, { ok: true, ...(await dailyMail.jwasuRange(s, e)) });
+    } catch (err) { return sendJson(res, 400, { ok: false, error: String(err.message) }); }
+  }
   if (u.pathname === '/api/daily-mail') {
     try {
       const fresh = u.searchParams.get('fresh') === '1';

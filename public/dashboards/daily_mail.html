@@ -841,11 +841,26 @@
     document.getElementById('r-s').value = s; document.getElementById('r-e').value = e;
     var my = ++tilesSeq;
     showLoading(box, '불러오는 중…', (s === e ? mdTxt(s) + ' 하루' : mdTxt(s) + ' ~ ' + mdTxt(e)) + ' 매출을 모으고 있어요');
+    loadJwasu(s, e);
     fetch('/api/daily-mail/tiles?start=' + s + '&end=' + e, { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(j){
       if (my !== tilesSeq) return;
       box.innerHTML = j.ok ? renderTiles(j) : '<div class="err">' + esc(j.error || '기간 합계를 불러오지 못했습니다') + '</div>';
       postHeight();
     }).catch(function(err){ if (my !== tilesSeq) return; box.innerHTML = '<div class="err">' + esc(err.message) + '</div>'; postHeight(); });
+  }
+  // ③ 좌수 카드도 "기간 보기"를 따른다(2026-12-10 요청 — 11월로 검색해도 12월 누적이 나왔다).
+  //   기준일 하루면 원래 카드(어제 좌수 · 월 누적), 아니면 /api/daily-mail/jwasu 의 기간 합계로 바꿔 그린다. 메일 캡처는 기준일 그대로.
+  var jwasuDayHtml = '', jwSeq = 0;
+  function loadJwasu(s, e){
+    var box = document.getElementById('jwasu-box'); if (!box) return;
+    var my = ++jwSeq;
+    if (s === rangeBase && e === rangeBase) { box.innerHTML = jwasuDayHtml; postHeight(); return; }
+    showLoading(box, '불러오는 중…', (s === e ? mdTxt(s) + ' 하루' : mdTxt(s) + ' ~ ' + mdTxt(e)) + ' 좌수를 모으고 있어요');
+    fetch('/api/daily-mail/jwasu?start=' + s + '&end=' + e, { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(j){
+      if (my !== jwSeq) return;
+      box.innerHTML = j.ok ? renderJwasuRange(j) : '<div class="card"><div class="err">' + esc(j.error || '기간 좌수를 불러오지 못했습니다') + '</div></div>';
+      postHeight();
+    }).catch(function(err){ if (my !== jwSeq) return; box.innerHTML = '<div class="card"><div class="err">' + esc(err.message) + '</div></div>'; postHeight(); });
   }
   function bindRange(d){
     var g = function(id){ return document.getElementById(id); };
@@ -1048,6 +1063,39 @@
     return h + '</div>';
   }
 
+  // ③-기간 — "기간 보기"로 고른 기간의 좌수(좌수 기록 합계) · 주문 · 좌수당 매출. 목표는 한 달 안(1일부터)일 때만
+  function renderJwasuRange(j){
+    var p = j.기간, label = p.start === p.end ? mdTxt(p.start) + ' 하루' : mdTxt(p.start) + ' ~ ' + mdTxt(p.end);
+    var el = j.월경과율, has = j.목표있음;
+    var h = '<div class="card"><div class="card-head"><h2><span class="no">3</span> 오프라인 좌수 — ' + esc(label) + '</h2>' +
+      '<span class="sub">' + (has ? (el < 100 ? '월 경과 ' + el.toFixed(0) + '% — 달성률이 경과율보다 낮으면 페이스 미달' : esc(+p.start.slice(5, 7) + '월') + ' 목표 대비(마감)') : '여러 달에 걸친 기간이라 목표·달성률은 빼고 봅니다') + '</span></div>';
+    var row = function(r, sum){
+      var per = r.기간좌수 ? r.기간매출 / r.기간좌수 : null;
+      return '<tr' + (sum ? ' class="sum"' : '') + '><td>' + esc(r.매장) + '</td><td class="r tnum">' + comma(r.인원) + '</td>' +
+        '<td class="r tnum"><b>' + comma(r.기간좌수) + '</b></td><td class="r tnum">' + comma(r.기간주문) + '</td>' +
+        (has ? '<td class="r tnum">' + comma(r.목표좌수) + '</td><td class="r">' + rateChip(r.좌수달성률, el) + '</td>' : '') +
+        '<td class="r tnum">' + (per != null ? won(per) : '—') + '</td></tr>';
+    };
+    h += '<div class="twrap"><table class="t"><thead><tr><th>매장</th><th class="r">인원</th><th class="r">기간 좌수</th><th class="r">기간 주문</th>' +
+      (has ? '<th class="r">목표 좌수</th><th class="r">좌수 달성률</th>' : '') + '<th class="r">좌수당 매출(기간)</th></tr></thead><tbody>' +
+      j.매장.map(function(r){ return row(r, false); }).join('') + row(j.합계, true) + '</tbody></table></div>';
+    var list = j.직원 || [];
+    if (list.length) {
+      var head = '<thead><tr><th>매장</th><th>직원</th><th class="r">기간 좌수</th>' + (has ? '<th class="r">목표</th><th class="r">달성률</th>' : '') + '</tr></thead>';
+      var tr = function(r, i, arr){
+        var same = i > 0 && arr[i - 1].매장 === r.매장;
+        return '<tr><td>' + (same ? '' : esc(r.매장)) + '</td><td>' + esc(r.직원) + (r.역할 ? ' <span class="note-in">' + esc(r.역할) + '</span>' : '') + '</td>' +
+          '<td class="r tnum"><b>' + comma(r.기간좌수) + '</b></td>' + (has ? '<td class="r tnum">' + comma(r.목표좌수) + '</td><td class="r">' + rateChip(r.달성률, el) + '</td>' : '') + '</tr>';
+      };
+      var half = Math.ceil(list.length / 2), a = list.slice(0, half), b = list.slice(half);
+      var table = function(rows){ return '<table class="t">' + head + '<tbody>' + rows.map(tr).join('') + '</tbody></table>'; };
+      h += '<h3 class="sub-h">직원별 좌수 <span class="note-in">' + list.length + '명 · 기간 좌수 큰 순(매장 순서는 위 표와 같음)</span></h3>' +
+        '<div class="two staff"><div>' + table(a) + '</div><div>' + (b.length ? table(b) : '') + '</div></div>';
+    }
+    h += '<p class="note">' + esc(j.기준) + (j.주의 && j.주의.length ? ' · ' + esc(j.주의.join(' ')) : '') + ' · 어제 좌수 화면으로 돌아가려면 위 "기준일로"를 누르세요.</p>';
+    return h + '</div>';
+  }
+
   // 직원별 좌수 — 메일 그림이 길어지지 않게 두 칸으로 나눈다(앞 절반 | 뒤 절반, 매장 순서 유지)
   function renderStaff(list, el){
     if (!list.length) return '';
@@ -1123,7 +1171,8 @@
       '<br><span class="note-in">데이터 적재 — ' + esc(ldTxt) + '</span>';
     adSec = d.광고 || null; baseDate = d.기준일;
     onSales = d.매출 && d.매출.ok ? d.매출.data.온라인.합계 : null;
-    document.getElementById('root').innerHTML = renderTop(d) + renderKpi(d.kpi) + renderJwasu(d.좌수) + renderStock(d.재고);
+    jwasuDayHtml = renderJwasu(d.좌수); // "기준일로"를 누르면 이걸로 되돌린다
+    document.getElementById('root').innerHTML = renderTop(d) + renderKpi(d.kpi) + '<div id="jwasu-box">' + jwasuDayHtml + '</div>' + renderStock(d.재고);
     bindRange(d);
     bindActs();
     document.body.setAttribute('data-date', d.기준일); // 발송 스크립트가 기준일을 읽는 곳(위쪽 날짜 칸은 없앴다)

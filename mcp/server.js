@@ -55,6 +55,7 @@ const jwasuStats = require('../lib/jwasuStats');        // 좌수 조회 — 기
 const productCatalog = require('../lib/productCatalog'); // 제품/색상 카탈로그(이름·hex·이미지) 마스터
 const imageAssets = require('../lib/imageAssets');       // 이미지 자료 — imgCreate DB 읽기 전용("이미지" 키워드 전용, 정보·링크만)
 const yoyAnalysis = require('../lib/yoyAnalysis'); // 전사 기간 대 기간 비교(연월 원샷)
+const b2bCsSales = require('../lib/b2bCsSales');   // B2B·CS 매출(이카운트 거래처그룹 B2B·샐리필_B2B·CS) — 온·오프 원장에 없는 별도 매출
 const skuSales = require('../lib/skuSales');       // 품번(품목코드)별 판매 — 온+오프 전 채널, 커버 소진 환산
 const winterEvent = require('../lib/winterEvent'); // 윈터페스타 2026 쇼핑지원금 뽑기 현황 — adminChat 관리 화면 API 읽기(WINTER_DRAW_ADMIN_KEY)
 const couponIssued = require('../lib/couponIssued'); // 자사몰 쿠폰 받은(다운로드·발급) 장 수 — 카페24 발급 내역 일별 저장(cafe24_coupon_issued_daily)
@@ -126,6 +127,8 @@ function build(who) {
       '최근 2주 자사몰 게시판 새 글만 볼 때는 cafe24_voc. ' +
       '쿠폰 발급 라우팅: 쿠폰 다운로드·발급·받은 장 수("쿠폰 몇 장 나갔어", "12월 프로모션 동안 다운받은 쿠폰", "윈터 뽑기 쿠폰 다운로드 수", "무료배송 쿠폰 발급 수")는 ' +
       'cafe24_coupons mode=issued 를 쓴다 — 프로모션·이벤트 이름이나 "○월 프로모션"은 promotion 에 그대로 넘긴다(카페24 실제 발급 기준, 쿠폰별). ' +
+      'B2B·CS 매출 라우팅(중요): "B2B 매출", "CS 매출", "B2B CS 매출", "샐리필 B2B", "기업 납품·특판 매출", "전화주문 매출" 은 b2b_cs_sales 를 호출한다(이 "CS"는 고객상담 FAQ가 아니라 이카운트 매출 그룹이라 cs_* 도구를 쓰지 않는다). ' +
+      'B2B·CS 매출은 온라인·오프라인 원장 어디에도 없는 별도 매출이다 — "전체 매출", "전사 매출", "총매출", "회사 전체 얼마 팔았어" 처럼 회사 전체 매출을 물으면 온라인·오프라인 도구 결과에 b2b_cs_sales 합계를 따로 한 줄로 더해 보여주고(B2B·CS 포함/제외 둘 다), 더했다고 밝힌다. ' +
       '윈터페스타 쇼핑지원금 뽑기의 참여 인원·뽑힌 인원·카톡 공유·2회차 적립금 지급은 winter_event.',
   });
   // 순수 날짜 도구 스키마 — period(자연어) 우선, 없으면 start/end. 핸들러는 wrapR로 감쌀 것.
@@ -310,9 +313,15 @@ function build(who) {
   server.registerTool('online_offline_compare', {
     title: '온라인 vs 오프라인 매출 비교 — 합계·비중·일별 [교차]',
     description: '기간 온라인(이카운트: 자사몰+스마트스토어+외부채널)과 오프라인(매장 주문서)의 매출 합계·비중(%)·일별 시계열을 한 번에 비교. ' +
-      '"온·오프 비중", "오프라인이 온라인 대비 얼마나", "전사 매출(온+오프)" 질문에 사용. 서로 다른 원장이라 합산은 근사치.',
+      '"온·오프 비중", "오프라인이 온라인 대비 얼마나", "전사 매출(온+오프)" 질문에 사용. 서로 다른 원장이라 합산은 근사치. 응답의 B2B·CS_별도매출 은 온·오프 어디에도 없는 매출이라 전사 매출에 더해서 말한다.',
     inputSchema: D,
-  }, wrapR((start, end) => offline.onOffCompare(start, end)));
+  }, wrapR(async (start, end) => {
+    const r = await offline.onOffCompare(start, end);
+    try {
+      const b = await b2bCsSales.total(start, end);
+      return { ...r, 'B2B·CS_별도매출': { ...b, 설명: '온라인·오프라인 원장에 없는 B2B·CS 매출(이카운트 거래처그룹 B2B·샐리필_B2B·CS, 부가세 포함). 전사 매출에는 이 금액을 더한다.' } };
+    } catch (e) { return r; }
+  }));
 
   server.registerTool('offline_jwasu', {
     title: '오프라인 좌수(상담 인원) — 일별·매장별·매니저별 [기간 그대로]',
@@ -326,6 +335,18 @@ function build(who) {
       manager: z.string().optional().describe('매니저 이름 일부 — 생략하면 전원'),
     },
   }, wrapR((start, end, a) => jwasuStats.stats(start, end, { store: a.store, manager: a.manager })));
+
+  server.registerTool('b2b_cs_sales', {
+    title: 'B2B·CS 매출 — 그룹별·거래처별·품목별·일별 [이카운트]',
+    description: 'B2B·CS 매출(이카운트 거래처그룹1 (매출)B2B·(매출)샐리필_B2B·(매출)CS)을 기간 그대로 집계: 합계(금액·수량·전표수) + 그룹별(B2B/샐리필 B2B/CS 비중) + 거래처별 상위 + 품목별 상위 + 일별(62일 넘으면 월별). ' +
+      'group 으로 거를 수 있다: "b2b"(B2B+샐리필), "cs", "샐리필". 이 매출은 온라인(자사몰·스마트스토어·외부채널)·오프라인 매장 매출에 포함되지 않은 별도 매출이다. ' +
+      '"B2B 매출", "CS 매출", "B2B CS 매출 보여줘", "이번달 B2B 얼마", "샐리필 B2B 매출", "B2B 거래처별 매출", "전화주문 매출" 질문엔 이 도구를 쓴다. ' +
+      '회사 전체(전사) 매출을 물으면 온라인·오프라인 결과에 이 도구의 합계를 더해 함께 보여준다. 고객상담(CS FAQ·문의) 질문에는 쓰지 않는다.',
+    inputSchema: {
+      ...RANGE_SCHEMA,
+      group: z.string().optional().describe('그룹 — "b2b"(B2B+샐리필 B2B) · "cs" · "샐리필" · 생략하면 전체'),
+    },
+  }, wrapR((start, end, a) => b2bCsSales.stats(start, end, { group: a.group })));
 
   server.registerTool('y_league', {
     title: 'Y리그 — 좌수왕·캐스트·스토어 랭킹 (오프라인 매장 리그) [확정집계]',

@@ -24,6 +24,7 @@ const target = require('../lib/target');
 const productPrices = require('../lib/productPrices');
 const forecast = require('../lib/forecast');
 const adEfficiency = require('../lib/adEfficiency'); // 광고효율 (adboard, 별도 클러스터 MONGODB_URI)
+const naverSearchAd = require('../lib/naverSearchAd'); // 네이버 검색광고 API 실시간 조회(캠페인·광고그룹·키워드·상품, 조회 전용)
 const dailyReport = require('../lib/dailyReport');    // 온라인 매출(이카운트) — ad_vs_sales 교차용
 const marketing = require('../lib/marketing');        // 통합 마케팅 개요(매출+광고+트래픽 교차)
 const orders = require('../lib/orders');               // 자사몰 회원/비회원 결제 분석
@@ -122,6 +123,8 @@ function build(who) {
       '두 기준의 숫자를 한 답변에서 합산·혼용하지 말고, 수치를 제시할 때 어느 기준인지 밝힌다. 출고 시차 때문에 최근 달은 출고 기준이 주문 기준보다 작게 나오는 것이 정상이다. ' +
       'CS 라우팅(중요): 반품·교환·환불·배송·세탁·쿠폰·회원·A/S·품절 등 정책/규정/FAQ성 질문("~하면 어떻게 돼?", "~ 규정/방법 알려줘" 포함)은 되묻지 말고 먼저 cs_self_guide(셀프가이드 FAQ) 또는 cs_reference(mode:policy 공식 정책)로 조회해 원문 근거로 답한다. 원문에 없을 때만 "공식 정책 없음"으로 안내하고 추측하지 않는다. 주문번호가 나오면 cs_order_lookup, "미답변/답변 놓친" 은 cs_unanswered. ' +
       '주문 상태 라우팅: "배송준비중 몇 건", "지금 배송중인 주문", "반품 신청 들어온 거 있어", "교환·취소 몇 건" 처럼 주문 상태별 건수를 물으면 정책 질문이 아니므로 cs_order_status 를 쓴다(반품률·순매출은 returns_analysis). ' +
+      '네이버 광고 라우팅(중요): 질문에 "네이버 광고"(네이버광고·네이버 검색광고·네이버 키워드 광고 포함)라는 말이 있으면 되묻지 말고 naver_search_ad 를 호출한다. 기간을 말하지 않으면 period "최근 7일". 파워링크·쇼핑검색·브랜드검색 성과, 비즈머니, 키워드 검색량도 같은 도구다. ' +
+      '메타·크리테오·카카오와 비교하거나 매체 전체 광고비를 물을 때만 ad_efficiency(두 도구의 네이버 광고비를 더하지 않는다). ' +
       '이미지 자료 라우팅: 요청이 "이미지"로 시작하면("이미지: W_B 모델 자료", "이미지 맥스 색상" 등) image_reference 를 쓴다 — 이미지 생성이 아니라 등록된 전속 모델·제품 색상·실촬영 이미지의 정보와 링크 조회다. ' +
       '"이미지" 키워드가 없는 질문에는 image_reference 를 쓰지 않는다. ' +
       '리뷰 라우팅: 리뷰 분석·리뷰 기반 개선안(상세페이지·CRM·광고 카피·리뷰 이벤트·매장 문구)·고객 표현 질문은 review_knowledge(먼저 P-9 절차·K-1 규칙)·reviews(리뷰 원문 찾기·집계)·review_copy_bank(광고용 고객 문장)를 쓴다. ' +
@@ -514,7 +517,7 @@ function build(who) {
     안내: '아래는 자연어로 바로 물어볼 수 있는 예시입니다. 기간은 "지난달"·"최근 7일"·"이번 달"·"7월"·"6월부터"처럼 편하게 말하면 됩니다(정확한 날짜도 가능).',
     '📊 일일 요약': ['어제 매출 브리핑 줘', '오늘 챙길 거 있어? (경보 스캔)', '오늘까지 이번 달 목표 달성률 어때?'],
     '🛒 온라인 매출': ['6월 자사몰 매출·상품 TOP 알려줘', '회원 vs 비회원 매출 비중은?', '이번 달 스마트스토어 상품별 매출', '적립금·쿠폰 사용 분석', '상품태그별(클리어런스 등) 매출', '반품 뺀 순매출과 반품률은?'],
-    '📣 마케팅·광고': ['이번 주 매체별 광고비·ROAS', '광고비 대비 실매출·비용률·CAC 뽑아줘', '광고 늘린 주랑 줄인 주 비교해줘', '자사몰에서 어떤 광고·검색어가 실제 주문 만들었어?', '스마트스토어 유입경로 알려줘'],
+    '📣 마케팅·광고': ['이번 주 매체별 광고비·ROAS', '광고비 대비 실매출·비용률·CAC 뽑아줘', '광고 늘린 주랑 줄인 주 비교해줘', '자사몰에서 어떤 광고·검색어가 실제 주문 만들었어?', '스마트스토어 유입경로 알려줘', '네이버 광고 보여줘', '파워링크 키워드별 성과 알려줘', '전환 없이 광고비만 쓴 키워드는?', '빈백 월 검색량 얼마야?', '비즈머니 얼마 남았어?'],
     '🏬 오프라인 매장': ['6월 매장별 매출·목표 달성률', '7월 1주차 목표 달성률은?', '온라인 vs 오프라인 비중', '커버 동시구매율 매장별로', 'Y리그 좌수왕/캐스트/스토어 순위', '오늘 매장별 근무자 누구야?', '이번 달 ○○매니저 근무시간'],
     '👥 고객': ['재구매율·재구매주기·회원 LTV는?', '신규 의존도 얼마나 돼?'],
     '📦 재고·물류': ['맥스 커버 재고 얼마나 남았어?', '이 품목 재고 소진 속도는?', '발주 필요한 품목 알려줘', '○○매장 어제 택배 발송 현황', '자사몰 배송준비중 주문 몇 건이야?', '반품 신청 들어온 거 있어?'],
@@ -806,6 +809,28 @@ function build(who) {
     const 캠페인별 = Object.values(byC).map((c) => ({ ...c, roas: c.spend ? +(c.convValue / c.spend).toFixed(2) : null, ctr: c.imp ? +((c.clk / c.imp) * 100).toFixed(2) : null, cpc: c.clk ? Math.round(c.spend / c.clk) : null, cpa: c.conv ? Math.round(c.spend / c.conv) : null })).sort((a, b) => b.spend - a.spend);
     const 합계 = 캠페인별.reduce((t, c) => ({ spend: t.spend + c.spend, convValue: t.convValue + c.convValue, conv: t.conv + c.conv }), { spend: 0, convValue: 0, conv: 0 });
     return { 캠페인수: 캠페인별.length, 합계: { ...합계, roas: 합계.spend ? +(합계.convValue / 합계.spend).toFixed(2) : null }, 캠페인별, 주의: 'CSV 업로드분(네이버 ADVoost·커뮤니케이션애드 위주 7종, 수기 갱신). 매체별 전체 광고비/ROAS는 ad_efficiency 사용.' };
+  }));
+
+  server.registerTool('naver_search_ad', {
+    title: '네이버 광고(검색광고) — 캠페인·광고그룹·키워드·쇼핑 상품별 성과, 비즈머니, 키워드 검색량 [실시간·조회전용]',
+    description: '질문에 "네이버 광고"가 들어가면 이 도구를 쓴다("네이버 광고 보여줘", "네이버 광고 어때"). 네이버 검색광고(파워링크·쇼핑검색·브랜드검색)를 광고 계정에서 바로 조회. "파워링크 키워드별 성과", "네이버 키워드 광고비 TOP", "전환 없이 돈만 쓴 키워드", "쇼핑검색 상품별 ROAS", ' +
+      '"검색광고 캠페인별 광고비", "비즈머니 얼마 남았어", "빈백 검색량 얼마야" 질문에 사용. ' +
+      'mode: campaigns(캠페인별+유형별, 기본) | adgroups(광고그룹별) | keywords(파워링크 등 등록 키워드별) | products(쇼핑검색 상품별) | daily(일별) | bizmoney(잔액, 기간 불필요) | volume(키워드 월 검색수·연관키워드, query 에 키워드, 기간 불필요). ' +
+      '메타·크리테오·카카오까지 매체를 비교하는 질문은 ad_efficiency, ADVoost 는 ad_campaigns. 입찰가·예산 변경 기능은 없다.',
+    inputSchema: {
+      ...D,
+      mode: z.enum(['campaigns', 'adgroups', 'keywords', 'products', 'daily', 'bizmoney', 'volume']).optional(),
+      campaign: z.string().optional().describe('캠페인 이름 또는 유형 일부 — 예: "샐리필", "파워링크", "쇼핑검색"'),
+      query: z.string().optional().describe('키워드·상품·그룹 이름 일부. volume 은 조회할 키워드(쉼표로 최대 5개)'),
+      sort: z.enum(['cost', 'value', 'clicks', 'conv', 'waste']).optional().describe('cost 광고비(기본)|value 전환매출|clicks|conv 전환수|waste 전환 0건인데 광고비 쓴 순'),
+      limit: z.number().optional().describe('목록 개수(기본 30, 최대 100)'),
+    },
+  }, wrap((a) => {
+    const limit = Math.min(num(a.limit, 30), 100);
+    if (a.mode === 'bizmoney') return naverSearchAd.bizmoney();
+    if (a.mode === 'volume') return naverSearchAd.volume(a.query, limit);
+    const { start, end } = RANGE(a);
+    return naverSearchAd.performance({ ...a, start, end, limit });
   }));
 
   server.registerTool('marketing_overview', {
